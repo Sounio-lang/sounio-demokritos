@@ -67,3 +67,27 @@ runs/           receipts (gitignored)
 
 Linux x86-64, a checkout of `Sounio-lang/sounio` next to this repo (or `SOUNIO_ROOT` set),
 `g++ ≥ 13` for the tools. `bin/doctor` tells you what is missing.
+
+## Simulation-based calibration (SBC)
+
+For the standalone C++ sampler with a shared interval update, build a separate
+SBC executable in a new private directory outside this checkout. The generator
+records **code 1** whenever a noisy measurement falls below the detection
+limit DL, including negative measurements. The SBC update samples DL − Y,
+where Y is normal with mean DL − μ and the original conditional standard
+deviation, truncated to positive values. **Code 2** keeps the interval [0, DL].
+
+```sh
+python3 tools/build_sbc.py /path/to/sampler.cpp /private/work/new-sbc
+```
+
+Use the resulting `/private/work/new-sbc/left` only as the sampler for that
+simulation protocol. Keep the existing executable for empirical fits. The
+builder requires Python 3 and a C++23 compiler with OpenMP (default g++).
+It creates a private directory containing a copy of the source and the binary.
+Keep both local. It stops if the directory exists or if the expected update
+does not occur exactly once. Review any source changes before adapting the
+matcher. A successful match alone cannot verify the generator's convention.
+
+Run `python3 tests/test_sbc.py -v` with Python 3.10+ to check the synthetic
+one-cell fixture against the analytic truncated normal and the original path.
