@@ -1,6 +1,8 @@
 import math
 import os
 from pathlib import Path
+from unittest.mock import patch
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,7 +29,10 @@ class TestSBC(unittest.TestCase):
         empirical = self.root / "baseline"
         run(os.environ.get("CXX", "g++"), "-std=c++23", "-O3", FIXTURE, "-o", empirical)
         baseline = run(empirical).stdout
-        run(sys.executable, BUILD, FIXTURE, self.output)
+        compiler = self.root / "cxx"
+        compiler.symlink_to(Path(shutil.which(os.environ.get("CXX", "g++"))).absolute())
+        with patch.dict(os.environ, CXX=os.path.relpath(compiler)):
+            run(sys.executable, BUILD, FIXTURE, self.output)
         self.assertEqual(original, FIXTURE.read_bytes())
         self.assertEqual(baseline, run(empirical).stdout)
         sampled = run(self.output / "left").stdout
@@ -62,6 +67,19 @@ class TestSBC(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(f"found {count}", result.stderr)
             self.assertFalse(self.output.exists())
+
+    def test_reject_inactive_update(self):
+        fixture = FIXTURE.read_text()
+        update = next(line for line in fixture.splitlines() if "|| code[c]" in line)
+        live = update.replace(" xt[c]", "\n        xt[c]")
+        for i, inactive in enumerate((f"/*\n{update}\n*/", f"#if 0\n{update}\n#endif")):
+            source = self.root / "input.cpp"
+            source.write_text(fixture.replace(update, inactive + "\n" + live))
+            output = self.root / str(i)
+            result = run(sys.executable, BUILD, source, output, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("active SBC update", result.stderr)
+            self.assertFalse((output / "left").exists())
 
     def test_reject_checkout(self):
         (self.root / ".git").touch()

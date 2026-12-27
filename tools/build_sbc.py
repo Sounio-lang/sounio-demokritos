@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import subprocess
 
 # Match a whole statement exactly. Stop if the upstream kernel changes.
@@ -41,11 +42,19 @@ def main():
         args.output.mkdir(mode=0o700)
         with (args.output / "left.cpp").open("x", encoding="utf-8") as out:
             out.write(code)
-        subprocess.run(
-            [os.environ.get("CXX", "g++"), "-std=c++23", "-O3", "-pthread",
-             "-fopenmp", "left.cpp", "-o", "left"],
-            cwd=args.output, check=True,
-        )
+        compiler = os.environ.get("CXX", "g++")
+        exe = shutil.which(compiler)
+        if not exe:
+            raise ValueError(f"compiler not found: {compiler}")
+        flags = [os.path.abspath(exe), "-std=c++23", "-O3", "-pthread", "-fopenmp"]
+        # A textual match inside a block comment or disabled branch is inert.
+        active = subprocess.run(
+            [*flags, "-E", "-P", "left.cpp"], cwd=args.output,
+            stdout=subprocess.PIPE, check=True,
+        ).stdout.split()
+        if b" ".join(active).count(SBC[1].encode()) != 1:
+            raise ValueError("expected one active SBC update after preprocessing")
+        subprocess.run([*flags, "left.cpp", "-o", "left"], cwd=args.output, check=True)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
 
